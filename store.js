@@ -13,6 +13,22 @@
       stills.forEach((photo,n)=>photo.hidden=n!==i)
     });
   });
+  const figures=all('#quotes figure');
+  if(figures.length){
+    let quote=0;
+    const moveQuote=delta=>{
+      quote=(quote+delta+figures.length)%figures.length;
+      figures.forEach((item,i)=>item.hidden=i!==quote);
+      copy('#quoteNo',String(quote+1).padStart(2,'0')+' / '+figures.length);
+    };
+    listen('[data-quote]','click',e=>moveQuote(Number(e.currentTarget.dataset.quote)));
+    let x,y;
+    $('#quotes').ontouchstart=e=>{x=e.touches[0].clientX;y=e.touches[0].clientY};
+    $('#quotes').ontouchend=e=>{
+      const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;
+      if(Math.abs(dx)>46&&Math.abs(dx)>Math.abs(dy)*1.5)moveQuote(dx<0?1:-1)
+    };
+  }
   async function showRating(handle){
     const el=$('#rating');
     try{
