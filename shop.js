@@ -83,10 +83,13 @@ const MeltShop = (() => {
     if(!/^https:\/\//i.test(cart.checkoutUrl))fail('cart');
     return cart.checkoutUrl;
   }
-  async function checkout(variant,quantity){
+  async function checkout(variant,quantity,attributes){
     if(!Number.isInteger(quantity)||quantity<1||quantity>10)fail('cart');
     if(variant.promo!==active())fail('changed');
-    const data=await api('mutation StartCheckout($input:CartInput!) @inContext(country:US) { cartCreate(input:$input){cart{checkoutUrl totalQuantity cost{subtotalAmount{amount currencyCode}} lines(first:2){nodes{quantity merchandise{... on ProductVariant{id}} cost{totalAmount{amount currencyCode}}}}} userErrors{message}}}',{input:{buyerIdentity:{countryCode:'US'},lines:[{merchandiseId:variant.id,quantity}]}});
+    const input={buyerIdentity:{countryCode:'US'},lines:[{merchandiseId:variant.id,quantity}]};
+    const notes=Array.isArray(attributes)?attributes.filter(a=>a&&/^[a-z0-9_]{1,30}$/i.test(a.key)&&typeof a.value==='string'&&a.value.length>0&&a.value.length<=240):[];
+    if(notes.length)input.attributes=notes.map(a=>({key:a.key,value:a.value}));
+    const data=await api('mutation StartCheckout($input:CartInput!) @inContext(country:US) { cartCreate(input:$input){cart{checkoutUrl totalQuantity cost{subtotalAmount{amount currencyCode}} lines(first:2){nodes{quantity merchandise{... on ProductVariant{id}} cost{totalAmount{amount currencyCode}}}}} userErrors{message}}}',{input});
     if(data.cartCreate.userErrors.length)fail('cart');
     return verify(data.cartCreate.cart,variant,quantity);
   }

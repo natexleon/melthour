@@ -5,6 +5,54 @@
   const copy=(q,value)=>all(q).forEach(el=>el.textContent=value);
   const listen=(q,event,fn)=>all(q).forEach(el=>el.addEventListener(event,fn));
   const shop=MeltShop;
+  const ATTRIB_KEYS=['fbclid','utm_source','utm_medium','utm_campaign','utm_content','utm_term'];
+  function landingNotes(){
+    const params=new URLSearchParams(location.search);
+    const notes=[];
+    for(const key of ATTRIB_KEYS){
+      const value=(params.get(key)||'').trim();
+      if(!value||value.length>240||/[\r\n]/.test(value))continue;
+      notes.push({key,value});
+    }
+    return notes;
+  }
+  function carry(checkoutUrl,notes){
+    const url=new URL(checkoutUrl);
+    for(const note of notes) if(!url.searchParams.has(note.key)) url.searchParams.set(note.key,note.value);
+    return url.toString();
+  }
+  function contentId(gid){
+    const match=String(gid||'').match(/ProductVariant\/(\d+)/);
+    return match?match[1]:'';
+  }
+  function moneyNumber(cents){return Number((cents/100).toFixed(2))}
+  function itemPayload(listing,quantity){
+    const id=contentId(listing.id);
+    const payload={
+      content_name:'Deep Kneading Shiatsu Massager',
+      content_category:'Neck and shoulder massager',
+      content_type:'product',
+      value:moneyNumber(listing.display*quantity),
+      currency:'USD',
+      num_items:quantity
+    };
+    if(id){
+      payload.content_ids=[id];
+      payload.contents=[{id,quantity,item_price:moneyNumber(listing.display)}];
+    }
+    return payload;
+  }
+  function track(event,params){
+    if(typeof fbq!=='function')return;
+    const eventID=event.toLowerCase()+'-'+(crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
+    fbq('track',event,params,{eventID});
+  }
+  let viewed=false;
+  function viewItem(listing){
+    if(viewed||!listing)return;
+    viewed=true;
+    track('ViewContent',itemPayload(listing,1));
+  }
   const positions=all('.zones details'), stills=all('.stills figure');
   positions.forEach((entry,i)=>{
     entry.querySelector('summary').addEventListener('click',ev=>{
@@ -123,6 +171,7 @@
       const listing=await shop.lookup();
       unit=listing.display;sold=false;
       showRating(listing.handle);
+      viewItem(listing);
     }catch(e){
       sold=e.code==='stock';
       if(sold||e.code==='price')message(e.message);
@@ -152,8 +201,13 @@
       const listing=await shop.lookup();
       unit=listing.display;
       if(unit!==expected)throw Error('The price has changed. Please review the total and try again.');
-      const url=await shop.checkout(listing,qty);
-      window.location.assign(url);
+      const notes=landingNotes();
+      const url=await shop.checkout(listing,qty,notes);
+      const payload=itemPayload(listing,qty);
+      track('AddToCart',payload);
+      track('InitiateCheckout',payload);
+      if(typeof fbq==='function') await new Promise(r=>setTimeout(r,300));
+      window.location.assign(carry(url,notes));
     }catch(e){
       busy=false;sold=e.code==='stock';paint();
       const text=e.code?e.message:unit!==expected?'The price changed. Please review the total and try again.':shop.problem.connection;
@@ -162,7 +216,11 @@
     }
   }
   listen('[data-buy]','click',buy);
-  window.addEventListener('pageshow',e=>{if(e.persisted){busy=false;paint();check()}});
+  window.addEventListener('pageshow',e=>{
+    if(!e.persisted)return;
+    busy=false;paint();check();
+    if(typeof fbq==='function') fbq('track','PageView');
+  });
   function sticky(){ $('.sticky').hidden=$('.checkout').getBoundingClientRect().bottom>0||$('footer').getBoundingClientRect().top<window.innerHeight }
   window.addEventListener('scroll',sticky,{passive:true});window.addEventListener('resize',sticky);sticky();
   shop.policies().then(p=>{
